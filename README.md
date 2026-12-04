@@ -34,6 +34,44 @@ python -m unittest discover -s tests -v
 
 网页右上角可点 **“一键完整演练”**。印制结果会一次性显示几张演示暗码，用于模拟实物覆盖层；通用状态接口和页面不会返回顾客提交的暗码或暗码指纹。
 
+## 匿名改课建议权（第二套演练）
+
+`coupon_demo/suggestion.py` 在券/兑换服务之上增加一个独立的匿名建议服务。它只以**真正完成的兑换**为资格来源，并用角色分离的 HMAC 密钥切断“发权处 ↔ 建议盒 ↔ 主持台”之间的可反查链：
+
+- **发权处**：核对领取记录、成功兑现、以及同一叠的当前或历史回执后，按短编号登记资格；四道去重使同一场活动对“同一次兑现、同一个人（含另一柜第二笔实兑）、同一兑现重送/补印”都只计一次。给本人的凭件是随机串，只在签发结果出现一次。
+- **建议盒**：只收匿名凭件随机串 + 两种预设合成改课选项之一 + 本人主动勾选的公开同意；不存票号、暗码、领奖时刻或可映回人的编号（用与发权处不同的密钥再哈希）。
+- **主持台**：核验凭件是否实际缴销、当期议题说明与公开同意；只有达到保护门槛（≥3）才能形成**一份全馆合计**的议事材料并登记唯一时段。缺保护时给持件人留可查欠办。可撤去议题的合法用途，此后即便来件资格仍有效也不能签下时段。
+
+本馆选定 **合组受理（combined）**：跨组汇合人数，材料和事后查单都不能拆回组别。
+
+```bash
+# 终端完整演练（四段验收 + 保留同组场景以便查询）
+python run.py suggest-demo --db data/suggest.db
+
+# 网页：打开 http://127.0.0.1:8000/suggest （一键演练、看日历、凭件查回单）
+python run.py serve --db data/demo.db
+```
+
+验收脚本 `coupon_demo/suggestion_scenario.py` 覆盖：
+
+1. 同组三名真实兑奖且均勾选同意 → 形成材料并登记时段；
+2. 第三人改为第一人在另一柜的第二笔实兑 → 三次实兑只发 2 份凭件；
+3. 第三份回执送达失败、截止前重送同一份 → 建议行不增、时段不多占、欠办可见；
+4. 恢复不同三人后由主持台撤去议题合法用途 → 资格仍有效但签不下时段。
+
+主要本地 API（`GET` 只读，其余为 JSON `POST`）：
+
+- `GET /api/suggestions/service`、`GET /api/suggestions/state`、`GET /api/suggestions/calendar`、`GET /api/suggestions/events`
+- `GET /api/suggestions/holder/{voucher}`：持件人查本人回单（不含身份）
+- `POST /api/suggestions/events`、`.../topic-notice`、`.../receipt-channel`
+- `POST /api/suggestions/events/{id}/rights`：发权处按兑现登记资格
+- `POST /api/suggestions/events/{id}/submit`：建议盒匿名收件
+- `POST /api/suggestions/events/{id}/verify`：主持台核验凭件
+- `POST /api/suggestions/events/{id}/material`：形成全馆议事材料
+- `POST /api/suggestions/materials/{id}/slot`：登记唯一时段
+- `POST /api/suggestions/materials/{id}/revoke`：主持台撤去合法用途
+- `POST /api/suggestions/demo`：跑完整四段验收（保留同组场景）
+
 ## 业务结论：恢复后哪一叠能发到柜台？
 
 不是简单按“甲机/乙机”或公开票号判断，而是同时满足：

@@ -85,3 +85,11 @@ th { color: var(--muted); font-weight: 700; }
 .correction { border-left:3px solid #b9ad97; padding:8px 10px; margin:8px 0; background:#fbf7ee; border-radius:0 8px 8px 0; }
 .correction.danger { border-left-color: var(--danger); background: var(--danger-bg); }
 ul { margin: 6px 0; padding-left: 20px; }
+
+.button-link {
+  display: inline-flex; align-items: center; padding: 8px 12px;
+  border-radius: 9px; background: #f1ede2; color: #203f35;
+  text-decoration: none; font-size: 13px; font-weight: 600;
+}
+.button-link:hover { filter: brightness(.97); }
+.mono { font-family: var(--mono); font-size: 12px; }

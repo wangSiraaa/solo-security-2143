@@ -7,14 +7,16 @@ import urllib.request
 from http.server import ThreadingHTTPServer
 
 from coupon_demo.service import CouponService
+from coupon_demo.suggestion import SuggestionService
 from coupon_demo.web import create_server
 
 
 class WebApiTests(unittest.TestCase):
     def setUp(self) -> None:
         self.service = CouponService(":memory:")
+        self.suggestions = SuggestionService(self.service)
         self.server: ThreadingHTTPServer = create_server(
-            self.service, host="127.0.0.1", port=0
+            self.service, host="127.0.0.1", port=0, suggestions=self.suggestions
         )
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
@@ -75,6 +77,29 @@ class WebApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertTrue(redeemed["ok"])
         self.assertNotIn(codes["N-002"], json.dumps(redeemed, ensure_ascii=False))
+
+
+    def test_service_selection_and_calendar_exposed(self) -> None:
+        status, _, raw = self._get("/api/suggestions/service")
+        self.assertEqual(status, 200)
+        payload = json.loads(raw)
+        self.assertEqual(payload["service"]["service_mode"], "combined")
+
+        status, seeded = self._post("/api/suggestions/demo", {"reset": True})
+        self.assertEqual(status, 200)
+        self.assertTrue(seeded["ok"])
+
+        status, _, raw = self._get("/api/suggestions/calendar")
+        self.assertEqual(status, 200)
+        calendar = json.loads(raw)["calendar"]
+        self.assertEqual(len(calendar["slots"]), 1)
+        self.assertEqual(calendar["slots"][0]["status"], "registered")
+
+        status, _, raw = self._get("/api/suggestions/state")
+        state = json.loads(raw)["state"]
+        blob = json.dumps(state, ensure_ascii=False)
+        self.assertNotIn("short_no", blob)
+        self.assertIn("materials", state)
 
 
 if __name__ == "__main__":

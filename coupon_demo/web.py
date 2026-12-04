@@ -10,11 +10,21 @@ from urllib.parse import parse_qs, urlparse
 
 from .scenario import build_full_correction_demo, incident_setup
 from .service import CouponError, CouponService
+from .suggestion import SuggestionService
+from .suggestion_scenario import run_all_scenarios, scenario_same_group_three
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
-def create_server(service: CouponService, *, host: str, port: int) -> ThreadingHTTPServer:
+def create_server(
+    service: CouponService,
+    *,
+    host: str,
+    port: int,
+    suggestions: SuggestionService | None = None,
+) -> ThreadingHTTPServer:
+    suggestion_service = suggestions or SuggestionService(service)
+
     class Handler(BaseHTTPRequestHandler):
         server_version = "CouponDemo/1.0"
 
@@ -32,7 +42,13 @@ def create_server(service: CouponService, *, host: str, port: int) -> ThreadingH
             self.wfile.write(body)
 
         def _send_static(self, filename: str, content_type: str) -> None:
-            if filename not in {"index.html", "app.js", "styles.css"}:
+            if filename not in {
+                "index.html",
+                "app.js",
+                "styles.css",
+                "suggest.html",
+                "suggest.js",
+            }:
                 self.send_error(404)
                 return
             path = STATIC_DIR / filename
@@ -62,6 +78,10 @@ def create_server(service: CouponService, *, host: str, port: int) -> ThreadingH
             try:
                 if path == "/":
                     self._send_static("index.html", "text/html; charset=utf-8")
+                elif path == "/suggest":
+                    self._send_static("suggest.html", "text/html; charset=utf-8")
+                elif path == "/suggest.js":
+                    self._send_static("suggest.js", "text/javascript; charset=utf-8")
                 elif path == "/app.js":
                     self._send_static("app.js", "text/javascript; charset=utf-8")
                 elif path == "/styles.css":
@@ -74,6 +94,27 @@ def create_server(service: CouponService, *, host: str, port: int) -> ThreadingH
                     counter = qs.get("counter_id", [None])[0]
                     self._send_json(
                         {"ok": True, "evaluation": service.evaluate_coupon(ticket, counter)}
+                    )
+                elif path == "/api/suggestions/state":
+                    self._send_json({"ok": True, "state": suggestion_service.get_state()})
+                elif path == "/api/suggestions/calendar":
+                    self._send_json(
+                        {"ok": True, "calendar": suggestion_service.get_calendar()}
+                    )
+                elif path == "/api/suggestions/events":
+                    self._send_json(
+                        {"ok": True, "events": suggestion_service.list_events()}
+                    )
+                elif path == "/api/suggestions/service":
+                    self._send_json(
+                        {"ok": True, "service": suggestion_service.get_museum_service()}
+                    )
+                elif m := re.fullmatch(r"/api/suggestions/holder/([^/]+)", path):
+                    self._send_json(
+                        {
+                            "ok": True,
+                            "receipt": suggestion_service.get_holder_receipt(m.group(1)),
+                        }
                     )
                 elif m := re.fullmatch(r"/api/segments/([^/]+)/continuation", path):
                     qs = parse_qs(parsed.query)
@@ -195,6 +236,60 @@ def create_server(service: CouponService, *, host: str, port: int) -> ThreadingH
                 return s.complete_replacement_order(
                     m.group(1), body["new_stack_id"], body["new_ticket_no"]
                 )
+
+            if path == "/api/suggestions/events":
+                return suggestion_service.create_event(**_pick(body, [
+                    "event_id", "title", "topic_notice", "min_protected",
+                    "deadline", "service_mode",
+                ]))
+            if m := re.fullmatch(r"/api/suggestions/events/([^/]+)/topic-notice", path):
+                return suggestion_service.update_topic_notice(
+                    m.group(1), body["topic_notice"]
+                )
+            if m := re.fullmatch(r"/api/suggestions/events/([^/]+)/receipt-channel", path):
+                return suggestion_service.set_receipt_channel(
+                    m.group(1), bool(body.get("ok", True))
+                )
+            if m := re.fullmatch(r"/api/suggestions/events/([^/]+)/rights", path):
+                return suggestion_service.issue_right(
+                    m.group(1), body["redemption_id"],
+                    **_pick(body, ["person_ref", "short_no"]),
+                )
+            if m := re.fullmatch(r"/api/suggestions/events/([^/]+)/submit", path):
+                return suggestion_service.submit_suggestion(
+                    m.group(1),
+                    voucher=body["voucher"],
+                    option_code=body["option_code"],
+                    consent_public=body.get("consent_public", False),
+                )
+            if m := re.fullmatch(r"/api/suggestions/events/([^/]+)/verify", path):
+                return suggestion_service.host_verify_voucher(
+                    m.group(1), body["voucher"]
+                )
+            if m := re.fullmatch(r"/api/suggestions/events/([^/]+)/material", path):
+                return suggestion_service.form_agenda_material(
+                    m.group(1), **_pick(body, ["title"])
+                )
+            if m := re.fullmatch(r"/api/suggestions/materials/([^/]+)/slot", path):
+                return suggestion_service.sign_agenda_slot(
+                    m.group(1), **_pick(body, ["slot_date", "slot_time", "signed_by"])
+                )
+            if m := re.fullmatch(r"/api/suggestions/materials/([^/]+)/revoke", path):
+                return suggestion_service.revoke_agenda_purpose(
+                    m.group(1),
+                    reason=body.get("reason", "主持台撤去本期议题合法用途"),
+                    **_pick(body, ["revoked_by"]),
+                )
+            if path == "/api/suggestions/demo":
+                if body.get("reset", True):
+                    suggestion_service.reset_data()
+                    s.reset_data()
+                return run_all_scenarios(s, suggestion_service)
+            if path == "/api/suggestions/demo/same-group":
+                if body.get("reset", True):
+                    suggestion_service.reset_data()
+                    s.reset_data()
+                return scenario_same_group_three(s, suggestion_service)
 
             raise CouponError(f"unknown API route: {path}")
 

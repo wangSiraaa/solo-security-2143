@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>匿名改课建议权与议事日历</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+<header class="topbar">
+  <div>
+    <h1>匿名改课建议权 · 议事日历</h1>
+    <p class="sub">本馆服务：合组受理 · 只显示全馆合计 · 不含组别、票号、暗码或可映回人的编号</p>
+  </div>
+  <div class="top-actions">
+    <a class="button-link" href="/">← 返回券与交割演练</a>
+    <button class="primary" id="seedSuggest">一键匿名建议演练</button>
+    <button id="refreshSuggest">刷新</button>
+  </div>
+</header>
+
+<main>
+  <section id="service" class="card decision"></section>
+
+  <section id="calendarCard" class="card">
+    <h2>实际议事日历</h2>
+    <div id="calendar"></div>
+  </section>
+
+  <section class="card">
+    <h2>持件人查询本人回单</h2>
+    <p class="small">凭本人手中的匿名建议凭件随机串查询；回单只返回本人办理结果，主持人与看板无法据回执推回身份。</p>
+    <form id="holderForm" class="form inline-form">
+      <label>匿名凭件串 <input name="voucher" placeholder="粘贴本人的凭件随机串" autocomplete="off" /></label>
+      <button type="submit">查询我的回单</button>
+    </form>
+    <pre id="holderResult" class="json"></pre>
+  </section>
+
+  <section class="card">
+    <h2>主持台材料（仅合计量）</h2>
+    <div id="materials"></div>
+  </section>
+
+  <section class="card">
+    <h2>活动</h2>
+    <div id="events"></div>
+    <p class="small">验证接口：<span class="mono">GET /api/suggestions/state</span>、<span class="mono">GET /api/suggestions/calendar</span>、<span class="mono">GET /api/suggestions/holder/{凭件}</span></p>
+  </section>
+</main>
+<script src="/suggest.js"></script>
+</body>
+</html>

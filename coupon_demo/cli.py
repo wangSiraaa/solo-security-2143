@@ -9,6 +9,8 @@ from pathlib import Path
 from .scenario import build_full_correction_demo, happy_path, incident_setup
 from .service import CouponError, CouponService
 from .store import Store
+from .suggestion import SuggestionService
+from .suggestion_scenario import run_all_scenarios
 
 
 def _print_json(value: object) -> None:
@@ -73,11 +75,73 @@ def run_demo(db_path: str, *, reset: bool = True) -> int:
         service.close()
 
 
+def run_suggest_demo(db_path: str, *, reset: bool = True) -> int:
+    if db_path != ":memory:" and reset and Path(db_path).exists():
+        Path(db_path).unlink()
+    store = Store(db_path)
+    service = CouponService(store=store)
+    suggestions = SuggestionService(service)
+    try:
+        if reset and db_path != ":memory:":
+            service.reset_data()
+            suggestions.reset_data()
+        result = run_all_scenarios(service, suggestions)
+
+        print("=" * 78)
+        print("匿名改课建议权演练（本馆服务：合组受理）")
+        print("=" * 78)
+
+        sg = result["same_group_three"]
+        print("\n[1] 同组三名真实兑奖新来客，均勾选公开同意")
+        print(f"  活动: {sg['event']['event_id']}  服务: {sg['service_mode']}")
+        print(f"  建议原件: 3 份，全部匿名保护；身份泄露检查: {sg['identity_leaks'] or '无'}")
+        mat = sg["material"]
+        print(f"  议事材料: {mat['material_id']} 保护人数={mat['protected_count']}")
+        print(f"  选项合计: {mat['option_summary']}（只有全馆合计，无组别/单票）")
+        print(f"  登记时段: {sg['slot']['slot_date']} {sg['slot']['slot_time']} "
+              f"({sg['slot']['status']})")
+
+        dup = result["duplicate_person"]
+        print("\n[2] 第三笔改由第一人在另一柜的第二笔实兑")
+        print(f"  三次实兑 → 实际凭件 {dup['vouchers_minted']} 份；"
+              f"资格行 {dup['rights_rows_after_three_redemptions']}")
+        print(f"  第二笔同人原因: {dup['duplicate_reason']}；"
+              f"同兑现重送原因: {dup['same_redemption_reason']}")
+
+        rs = result["delivery_failure_resend"]
+        print("\n[3] 第三份私人回执送达失败，截止前重送同一份")
+        print(f"  建议行数: {rs['suggestion_rows']}（重送不新增）")
+        print(f"  登记时段总数: {rs['registered_slot_count']}（重送不多占时段）")
+        print(f"  持件人回单（重送前）: {_tasks(rs['holder_before_resend'])}")
+        print(f"  持件人回单（重送后）: {_tasks(rs['holder_after_resend'])}")
+
+        rv = result["revoked_purpose"]
+        print("\n[4] 三名不同来客；主持台撤去本期议题合法用途")
+        print(f"  撤去前凭件核验: {rv['verify_before_revoke']}")
+        print(f"  撤去后再签时段: {rv['sign_error']}（不得签下）")
+        print(f"  已登记时段: {rv['registered_slot_count']}；"
+              f"持件人待办: {_tasks(rv['holder_receipt'])}")
+        print(f"  议事日历: {rv['calendar']['slots']}")
+        print("\n本地网页入口: python run.py serve --db data/demo.db")
+        print(f"数据已持久化: {db_path}")
+        return 0
+    finally:
+        service.close()
+
+
+def _tasks(receipt: dict) -> str:
+    open_tasks = receipt.get("pending_tasks", [])
+    if not open_tasks:
+        return "无未办"
+    return "; ".join(f"{t['kind']}({t['status']})" for t in open_tasks)
+
+
 def run_serve(db_path: str, host: str, port: int) -> int:
     from .web import create_server
 
     service = CouponService(db_path)
-    httpd = create_server(service, host=host, port=port)
+    suggestions = SuggestionService(service)
+    httpd = create_server(service, host=host, port=port, suggestions=suggestions)
     print(f"Coupon demo listening on http://{host}:{port}")
     print("Press Ctrl+C to stop.")
     try:
@@ -98,6 +162,12 @@ def build_parser() -> argparse.ArgumentParser:
     demo.add_argument("--db", default="data/demo.db")
     demo.add_argument("--no-reset", action="store_true")
 
+    suggest = sub.add_parser(
+        "suggest-demo", help="run anonymous suggestion-rights demonstration"
+    )
+    suggest.add_argument("--db", default="data/suggest.db")
+    suggest.add_argument("--no-reset", action="store_true")
+
     serve = sub.add_parser("serve", help="start local web UI/API")
     serve.add_argument("--db", default="data/demo.db")
     serve.add_argument("--host", default="127.0.0.1")
@@ -109,6 +179,8 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "demo":
         return run_demo(args.db, reset=not args.no_reset)
+    if args.command == "suggest-demo":
+        return run_suggest_demo(args.db, reset=not args.no_reset)
     if args.command == "serve":
         return run_serve(args.db, args.host, args.port)
 
